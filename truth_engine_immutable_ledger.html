@@ -401,6 +401,7 @@
             <button onclick="newTransaction()">⚡ NEW TRANSACTION</button>
             <button onclick="queryHistory()">📜 QUERY FULL HISTORY</button>
             <button onclick="verifyChain()">🔐 VERIFY CHAIN INTEGRITY</button>
+            <button onclick="tamperWithEntry()">🧪 TAMPER WITH AN ENTRY</button>
             <button onclick="clearAll()">🗑️ RESET LEDGER</button>
         </div>
 
@@ -455,9 +456,9 @@
             <div class="warning-text">
                 • Every state change is recorded as a discrete, timestamped entry<br/>
                 • Each entry references the previous entry (unbreakable chain)<br/>
-                • No UPDATE or DELETE operations are possible on ledger entries<br/>
+                • The ledger API only appends; edits made behind its back are detected by verification, not prevented<br/>
                 • Query history returns complete transaction lifecycle, not just latest status<br/>
-                • Cryptographic checksums verify data integrity at each state change
+                • Checksums are recomputed on verify (demo hash is 32-bit and non-cryptographic)
             </div>
         </div>
     </div>
@@ -534,20 +535,43 @@
             return txMap[txId].map(idx => ledger[idx]);
         }
 
-        function verifyChainIntegrity() {
-            // Check that each entry's previousHash matches actual previous entry's hash
-            let isValid = true;
-            for (let i = 1; i < ledger.length; i++) {
-                const current = ledger[i];
-                if (current.previousIndex >= 0) {
-                    const previous = ledger[current.previousIndex];
-                    if (current.previousHash !== previous.entryHash) {
-                        isValid = false;
-                        break;
-                    }
+        // Checks every entry: its own hash, its data checksum, and the link to the
+        // previous entry in the same transaction. Returns the first problem found.
+        function verifyLedger() {
+            for (let i = 0; i < ledger.length; i++) {
+                const e = ledger[i];
+                const entryHash = generateHash({
+                    txId: e.txId, timestamp: e.timestamp, state: e.state, previousHash: e.previousHash
+                });
+                if (e.entryHash !== entryHash) return { valid: false, at: e.entryId, reason: 'entry hash does not match its contents' };
+                const checksum = generateHash({ state: e.state, action: e.action, metadata: e.metadata });
+                if (e.dataChecksum !== checksum) return { valid: false, at: e.entryId, reason: 'data checksum does not match its contents' };
+                if (e.previousIndex >= 0) {
+                    const previous = ledger[e.previousIndex];
+                    if (!previous || e.previousHash !== previous.entryHash) return { valid: false, at: e.entryId, reason: 'link to previous entry is broken' };
+                } else if (e.previousHash !== 'GENESIS') {
+                    return { valid: false, at: e.entryId, reason: 'first entry of a transaction must start at GENESIS' };
                 }
             }
-            return isValid;
+            return { valid: true };
+        }
+
+        function verifyChainIntegrity() {
+            return verifyLedger().valid;
+        }
+
+        // Demo only: edits one stored entry in place, the way an attacker would,
+        // so VERIFY can be seen catching it.
+        function tamperWithEntry() {
+            if (ledger.length === 0) {
+                document.getElementById('status-line').textContent = 'Nothing to tamper with yet. Create a transaction first.';
+                return;
+            }
+            const e = ledger[Math.floor(ledger.length / 2)];
+            e.state = e.state === 'SUCCESS' ? 'ERROR' : 'SUCCESS';
+            renderLedger();
+            document.getElementById('status-line').textContent =
+                `🧪 Entry #${e.entryId} was edited in place. Now press VERIFY CHAIN INTEGRITY.`;
         }
 
         function renderLedger() {
@@ -638,8 +662,9 @@
             const container = document.getElementById('verification-view');
             container.innerHTML = '';
 
-            const isValid = verifyChainIntegrity();
-            const status = isValid ? '✓ VALID' : '✗ CORRUPTED';
+            const result = verifyLedger();
+            const isValid = result.valid;
+            const status = isValid ? '✓ VALID' : `✗ CORRUPTED (entry #${result.at}: ${result.reason})`;
             const statusColor = isValid ? '#00ff00' : '#ff0000';
 
             const summaryDiv = document.createElement('div');
@@ -731,9 +756,10 @@
         }
 
         function verifyChain() {
-            const isValid = verifyChainIntegrity();
+            const result = verifyLedger();
+            const isValid = result.valid;
             document.getElementById('status-line').textContent = 
-                isValid ? '🔐 Chain integrity verified ✓' : '🔐 Chain corruption detected ✗';
+                isValid ? '🔐 Chain integrity verified ✓' : `🔐 Chain corruption detected ✗ (entry #${result.at}: ${result.reason})`;
 
             // Show proof
             const proofDiv = document.getElementById('immutability-proof');
@@ -742,20 +768,20 @@
             proofDiv.style.display = 'block';
             proofContent.innerHTML = `
                 <div class="proof-item">
-                    <div class="proof-check">✓ Zero Overwrites</div>
-                    <div class="proof-status">All ${ledger.length} entries are INSERTs only. No UPDATE or DELETE operations.</div>
+                    <div class="proof-check">✓ Append-Only API</div>
+                    <div class="proof-status">The ledger API only appends. Edits made behind its back are not prevented, they are detected by verification.</div>
                 </div>
                 <div class="proof-item">
-                    <div class="proof-check">✓ Unbreakable Chain</div>
-                    <div class="proof-status">Each entry references previous entry hash. Breaking any link is detectable.</div>
+                    <div class="proof-check">${isValid ? '✓' : '✗'} Chain Links</div>
+                    <div class="proof-status">Each entry references the previous entry hash in its transaction. ${isValid ? 'All links match.' : 'A link or entry failed verification.'}</div>
                 </div>
                 <div class="proof-item">
                     <div class="proof-check">✓ Complete History</div>
                     <div class="proof-status">${Object.keys(txMap).length} transactions tracked with ${ledger.length} immutable records.</div>
                 </div>
                 <div class="proof-item">
-                    <div class="proof-check">✓ Cryptographic Integrity</div>
-                    <div class="proof-status">All ${ledger.length} entries verified with checksums and chain hashes.</div>
+                    <div class="proof-check">${isValid ? '✓' : '✗'} Integrity Check</div>
+                    <div class="proof-status">${isValid ? `All ${ledger.length} entries recomputed and matched: entry hash, data checksum and chain link.` : `Failed at entry #${result.at}: ${result.reason}.`} (Demo uses a 32-bit non-cryptographic hash.)</div>
                 </div>
             `;
         }
