@@ -383,16 +383,16 @@
     <div class="container">
         <div class="header">
             <h1>⛓️ TRUTH ENGINE - IMMUTABLE STATE LEDGER</h1>
-            <p>Append-Only Event Log • Cryptographic Chaining • Zero Update/Delete</p>
-            <div class="subheader">Every transaction is a permanent, verifiable fact.</div>
+            <p>Append-Only Event Log • Hash Chaining • Tamper Detection</p>
+            <div class="subheader">Every transaction is recorded as a verifiable entry.</div>
         </div>
 
         <div class="rules-box">
-            <div class="rules-box-title">🚫 Forbidden Operations (Enforced)</div>
-            <div class="rule">UPDATE — Prohibited. State never changes, only extends.</div>
-            <div class="rule">DELETE — Prohibited. History is immutable.</div>
-            <div class="rule">Overwrite — Prohibited. All changes append-only.</div>
-            <div style="color: #00ff00; margin-top: 10px; padding-left: 15px;">✓ Only operation: INSERT new ledger entries</div>
+            <div class="rules-box-title">📐 Design Rules</div>
+            <div class="rule">UPDATE — Not offered. The ledger API has no update call.</div>
+            <div class="rule">DELETE — Not offered. The ledger API has no delete call.</div>
+            <div class="rule">Overwrite — Not prevented, but caught: verification recomputes every hash.</div>
+            <div style="color: #00ff00; margin-top: 10px; padding-left: 15px;">✓ Only API operation: INSERT new ledger entries</div>
         </div>
 
         <div class="status-line" id="status-line"></div>
@@ -455,7 +455,7 @@
             <div class="warning-title">⚠️ System Guarantees</div>
             <div class="warning-text">
                 • Every state change is recorded as a discrete, timestamped entry<br/>
-                • Each entry references the previous entry (unbreakable chain)<br/>
+                • Each entry references the previous entry (tamper-evident chain)<br/>
                 • The ledger API only appends; edits made behind its back are detected by verification, not prevented<br/>
                 • Query history returns complete transaction lifecycle, not just latest status<br/>
                 • Checksums are recomputed on verify (demo hash is 32-bit and non-cryptographic)
@@ -738,7 +738,7 @@
             renderHistory();
             renderVerification();
 
-            document.getElementById('status-line').textContent = `✓ Transaction ${txId} committed to immutable ledger`;
+            document.getElementById('status-line').textContent = `✓ Transaction ${txId} committed to the ledger`;
         }
 
         function queryHistory() {
@@ -777,7 +777,7 @@
                 </div>
                 <div class="proof-item">
                     <div class="proof-check">✓ Complete History</div>
-                    <div class="proof-status">${Object.keys(txMap).length} transactions tracked with ${ledger.length} immutable records.</div>
+                    <div class="proof-status">${Object.keys(txMap).length} transactions tracked with ${ledger.length} records.</div>
                 </div>
                 <div class="proof-item">
                     <div class="proof-check">${isValid ? '✓' : '✗'} Integrity Check</div>
